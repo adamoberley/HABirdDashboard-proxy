@@ -219,3 +219,32 @@ async def test_unloading_while_a_review_is_uploading_is_a_503(
     unloaded.set()
     assert (await review).status == 503
     assert birdnet_go.requests == []
+
+
+async def test_review_arriving_in_pieces_is_forwarded_whole(
+    hass: HomeAssistant, proxy_entry, birdnet_go, hass_client
+) -> None:
+    client = await hass_client()
+
+    async def body():
+        yield b'{"verified": '
+        await asyncio.sleep(0.1)
+        yield b'"correct"}'
+
+    resp = await client.post(BASE + "/api/v2/detections/123/review", data=body())
+    assert resp.status == 200
+    assert birdnet_go.bodies[-1] == b'{"verified": "correct"}'
+
+
+async def test_oversized_review_is_refused(
+    hass: HomeAssistant, proxy_entry, birdnet_go, hass_client
+) -> None:
+    client = await hass_client()
+
+    async def body():
+        for _ in range(5):
+            yield b"x" * 16 * 1024
+
+    resp = await client.post(BASE + "/api/v2/detections/123/review", data=body())
+    assert resp.status == 413
+    assert birdnet_go.requests == []

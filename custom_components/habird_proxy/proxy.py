@@ -131,9 +131,12 @@ class BirdNetGoProxyView(HomeAssistantView):
         if write:
             if request.content_length and request.content_length > _MAX_BODY:
                 return _error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large")
-            body = await request.content.read(_MAX_BODY + 1)
-            if len(body) > _MAX_BODY:
-                return _error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large")
+            # Read to the end: content.read(n) returns whatever has arrived.
+            body = b""
+            async for chunk in request.content.iter_any():
+                body += chunk
+                if len(body) > _MAX_BODY:
+                    return _error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large")
             # The integration may have been reloaded while the body came in,
             # which closes this target's session.
             if target.session.closed:
