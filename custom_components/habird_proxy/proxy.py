@@ -30,7 +30,6 @@ from aiohttp import web
 from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
 from homeassistant.components.http.auth import SIGN_QUERY_PARAM
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN, PROXY_PREFIX
 
@@ -135,6 +134,10 @@ class BirdNetGoProxyView(HomeAssistantView):
             body = await request.content.read(_MAX_BODY + 1)
             if len(body) > _MAX_BODY:
                 return _error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request body too large")
+            # The integration may have been reloaded while the body came in,
+            # which closes this target's session.
+            if target.session.closed:
+                return _error(HTTPStatus.SERVICE_UNAVAILABLE, "Bird Card Proxy is not set up")
             # BirdNET-Go's CSRF guard is double-submit: the X-CSRF-Token
             # header must match the csrf cookie. The browser's cookies stay
             # on this side, so mint a matching pair per request.
@@ -144,9 +147,8 @@ class BirdNetGoProxyView(HomeAssistantView):
 
         upstream_url = f"{target.url}/{path}"
         stream = path.rstrip("/") == _STREAM_PATH
-        session = async_get_clientsession(self._hass, verify_ssl=target.verify_ssl)
         try:
-            upstream = await session.request(
+            upstream = await target.session.request(
                 request.method,
                 upstream_url,
                 # HA's signed-URL parameter is an HA credential - never forward it.

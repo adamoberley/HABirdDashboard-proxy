@@ -33,4 +33,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r requirements_test.txt
+      # The harness patches habluetooth internals, but nothing in its metadata
+      # pins habluetooth, so pip takes the newest. Use the one HA ships with.
+      - run: pip install habluetooth -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')"
       - run: pytest -q

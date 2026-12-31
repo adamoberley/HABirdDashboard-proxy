@@ -5,8 +5,15 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from yarl import URL
 
+from custom_components.habird_proxy.const import (
+    CONF_API_TOKEN,
+    CONF_URL,
+    CONF_VERIFY_SSL,
+    DOMAIN,
+)
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -141,6 +148,30 @@ async def test_review_write_needs_admin_and_gets_csrf(
     assert len(birdnet_go.requests) == before
 
 
+async def test_review_still_works_after_birdnet_go_set_its_own_csrf_cookie(
+    disable_mock_zeroconf_resolver, hass: HomeAssistant, birdnet_go, hass_client
+) -> None:
+    # By hostname: aiohttp's cookie jar ignores cookies from bare IPs, which
+    # is why a proxy pointed at an IP address never showed this.
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_URL: birdnet_go.url.replace("127.0.0.1", "localhost"),
+            CONF_API_TOKEN: TOKEN,
+            CONF_VERIFY_SSL: True,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_client()
+    assert (await client.get(BASE + "/api/v2/detections/recent")).status == 200
+    resp = await client.post(
+        BASE + "/api/v2/detections/123/review", json={"verified": "correct"}
+    )
+    assert resp.status == 200, await resp.text()
+    assert birdnet_go.requests[-1].cookies["csrf"] != "birdnet-go-own-csrf"
+
+
 async def test_read_only_users_can_read(
     hass: HomeAssistant, proxy_entry, birdnet_go, hass_client, hass_read_only_access_token
 ) -> None:
@@ -166,4 +197,25 @@ async def test_unloaded_entry_stops_forwarding(
     client = await hass_client()
     resp = await client.get(BASE + "/api/v2/analytics/species/summary")
     assert resp.status == 503
+    assert birdnet_go.requests == []
+
+
+async def test_unloading_while_a_review_is_uploading_is_a_503(
+    hass: HomeAssistant, proxy_entry, birdnet_go, hass_client
+) -> None:
+    client = await hass_client()
+    unloaded = asyncio.Event()
+
+    async def body():
+        yield b'{"verified": '
+        await unloaded.wait()
+        yield b'"correct"}'
+
+    review = asyncio.create_task(
+        client.post(BASE + "/api/v2/detections/123/review", data=body())
+    )
+    await asyncio.sleep(0.1)  # let the proxy start reading the body
+    assert await hass.config_entries.async_unload(proxy_entry.entry_id)
+    unloaded.set()
+    assert (await review).status == 503
     assert birdnet_go.requests == []
