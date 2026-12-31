@@ -92,6 +92,7 @@ and Home Assistant forwards each request to the BirdNET-Go you configured.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements_test.txt
+.venv/bin/pip install habluetooth -c .venv/lib/python3.*/site-packages/homeassistant/package_constraints.txt
 .venv/bin/pytest -q
 ```
 

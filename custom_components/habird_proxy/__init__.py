@@ -11,8 +11,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL, DOMAIN
 from .proxy import BirdNetGoProxyView
@@ -24,7 +27,7 @@ class ProxyTarget:
 
     url: str
     api_token: str
-    verify_ssl: bool
+    session: aiohttp.ClientSession
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -38,7 +41,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data["target"] = ProxyTarget(
         url=entry.data[CONF_URL],
         api_token=entry.data.get(CONF_API_TOKEN, ""),
-        verify_ssl=entry.data.get(CONF_VERIFY_SSL, True),
+        # A session of our own that keeps no cookies. HA's shared one has a
+        # cookie jar: BirdNET-Go sets its csrf cookie on ordinary reads, and
+        # the jar's copy then replaces the one minted for a review, which
+        # BirdNET-Go refuses as "Invalid CSRF token". HA closes this session
+        # when the entry unloads.
+        session=async_create_clientsession(
+            hass,
+            verify_ssl=entry.data.get(CONF_VERIFY_SSL, True),
+            cookie_jar=aiohttp.DummyCookieJar(),
+        ),
     )
     return True
 

@@ -49,6 +49,11 @@ class FakeBirdNetGo:
         if self.require_token and request.headers.get("Authorization") != f"Bearer {TOKEN}":
             return web.json_response({"error": "unauthorized"}, status=401)
         path = request.path
+        if path == "/api/v2/detections/recent":
+            # Like the real one: ordinary reads hand out a csrf cookie.
+            resp = web.json_response([])
+            resp.set_cookie("csrf", "birdnet-go-own-csrf", path="/")
+            return resp
         if path == "/api/v2/analytics/species/summary" and self.missing_summary:
             return web.Response(status=404, text="not found")
         if path == "/api/v2/analytics/species/summary":
